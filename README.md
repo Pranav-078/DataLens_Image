@@ -30,17 +30,34 @@ DataLens/
 
 ## Run the application locally
 
-### 1. Configure environment
+### 1. Configure the environment
 
-Copy the root environment template:
+On Windows PowerShell, from the repository root:
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
+notepad .env
 ```
 
-The Docker Compose `DATABASE_URL` must use the service hostname `db:5432`, not `localhost`. The published host port is only for tools running directly on your computer.
+Only copy the example on the first setup; do not overwrite an existing `.env` containing your local secrets or settings.
 
-To enable account registration and sign-in, set these values in the root `.env` file:
+The defaults are aligned:
+- PostgreSQL user: `datasage`
+- PostgreSQL password: `datasage_local_dev_only`
+- Database: `datasage`
+- Compose database URL: `postgresql://datasage:datasage_local_dev_only@db:5432/datasage?schema=public`
+
+**Keep `POSTGRES_PASSWORD` and the password inside `DATABASE_URL` identical.** The API and migration service run inside Compose and must use `db:5432`; they must not use `localhost`.
+
+The host ports are configurable and default to:
+- PostgreSQL: `localhost:5433` → container `5432`
+- Node API: `localhost:8003` → container `8000`
+- Python profiler: `localhost:8004` → container `8001`
+- React/Vite: `http://localhost:5173`
+
+If one of these host ports is already occupied, change its corresponding `*_HOST_PORT` value in `.env`. If you change `API_HOST_PORT`, also set `VITE_API_PROXY_TARGET` in the frontend terminal to `http://localhost:<your-api-host-port>`.
+
+To enable account registration and sign-in, update the root `.env`:
 
 ```dotenv
 AUTH_ENABLED=true
@@ -48,36 +65,62 @@ AUTH_ALLOW_REGISTRATION=true
 AUTH_COOKIE_SECRET=<random-secret-at-least-32-characters>
 ```
 
-Generate a private random secret locally and never commit or share the `.env` file. See [docs/authentication.md](docs/authentication.md) for the full setup and security notes. Authentication is disabled by default for local preview environments.
+Generate a private secret with:
 
-Add `GEMINI_API_KEY` to the root `.env` to use Gemini-powered document indexing and AI chat. Keep provider credentials on the server; never expose them through frontend environment variables.
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
 
-### 2. Start backend services
+Keep the secret in your local `.env`; never commit or share it. Authentication is disabled by default in the sample environment. See [docs/authentication.md](docs/authentication.md) for details.
+
+Set `GEMINI_API_KEY` in the root `.env` only when you want to use document indexing and AI chat. Do not put the Gemini key in a frontend environment variable.
+
+### 2. Start the complete backend stack
 
 From the repository root:
 
-```bash
-docker compose up --build
+```powershell
+docker compose up --build -d
 ```
 
-The services are:
-- Node API: http://localhost:8000
-- Python profiler: http://localhost:8001
-- PostgreSQL: the host port configured in `docker-compose.yml`
+The local Compose file now runs the Prisma migration service automatically after PostgreSQL is healthy and before the Node API starts. You do not need to run `npx prisma migrate deploy` manually.
 
-Check API liveness at http://localhost:8000/health and readiness at http://localhost:8000/health/ready.
+Check containers:
 
-### 3. Start frontend
+```powershell
+docker compose ps
+docker compose logs --tail 100 migrate
+docker compose logs --tail 100 api
+```
+
+Check API liveness and readiness:
+
+```powershell
+Invoke-RestMethod http://localhost:8003/health
+Invoke-RestMethod http://localhost:8003/health/ready
+```
+
+Readiness must report `status: ready`, `database: ok` and `pgvector: ok`.
+
+### 3. Start the React frontend
 
 Open a second terminal:
 
-```bash
+```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. Vite proxies frontend API requests from `/api` to the Node API at `http://localhost:8000`. For a manually started API on another port, set `VITE_API_PROXY_TARGET` before starting Vite (for example in PowerShell: `$env:VITE_API_PROXY_TARGET="http://localhost:8003"`).
+Open [http://localhost:5173](http://localhost:5173). Vite proxies `/api` requests to the Node API at `http://localhost:8003` by default.
+
+### 4. Stop the local stack
+
+```powershell
+docker compose down
+```
+
+This stops the containers but preserves the database and uploaded-file volumes. **Do not add `-v` unless you intentionally want to delete local database and uploaded data.**
 
 ## Main application capabilities
 

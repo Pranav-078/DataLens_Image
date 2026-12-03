@@ -9,6 +9,10 @@ dependencies = [
     "pydantic==2.9.2",
     "pydantic-settings==2.5.2",
     "pandas==2.2.3",
+    # Required by the image ZIP-analysis route and its multipart form upload.
+    "Pillow>=10.3,<13",
+    "ImageHash>=4.3,<5",
+    "python-multipart>=0.0.9,<1",
 ]
 
 [project.optional-dependencies]

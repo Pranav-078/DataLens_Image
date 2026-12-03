@@ -1,0 +1,4 @@
+Pillow>=10.3,<13
+ImageHash>=4.3,<5
+python-multipart>=0.0.9,<1
+pytest>=8,<9

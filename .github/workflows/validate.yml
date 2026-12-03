@@ -196,8 +196,10 @@ jobs:
           fi
           cat readiness.json
           curl --fail --silent http://127.0.0.1:8080/healthz
-          bad_origin_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Origin: https://attacker.example' http://127.0.0.1:8080/api/auth/logout)"
-          test "$bad_origin_status" = "403"
+          bad_origin_status="$(curl --silent --show-error --output bad-origin.json --write-out '%{http_code}' -X POST -H 'Origin: https://attacker.example' http://127.0.0.1:8080/api/auth/logout)"
+          echo "Untrusted-origin logout HTTP status: $bad_origin_status"
+          cat bad-origin.json
+          test "$bad_origin_status" = "403" || { echo "Expected 403 for untrusted Origin; got $bad_origin_status"; exit 1; }
 
           curl --silent --show-error --dump-header logout.headers --output logout.body -X POST -H 'Origin: https://datalens.example.com' http://127.0.0.1:8080/api/auth/logout
           good_origin_status="$(awk 'BEGIN{IGNORECASE=1} /^HTTP\//{code=$2} END{print code}' logout.headers)"

@@ -7,6 +7,8 @@ on:
       - fix/compact-profiler-results
       - fix/relationship-intelligence
       - release/production-readiness
+      - main
+      - chore/deployment-readiness
   pull_request:
     branches:
       - main
@@ -266,6 +268,24 @@ jobs:
           test "$upload_file_count" = "2"
           test "$upload_relationship_count" -gt 0
           test -n "$uploaded_version_id"
+
+          # Verify the production Nginx -> Node API -> Python image analyzer path.
+          python - <<'PY'
+          import base64
+          import zipfile
+          image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWioAAAAASUVORK5CYII=")
+          with zipfile.ZipFile("images.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.writestr("products/sample.png", image)
+          PY
+          image_status="$(curl --silent --show-error --output image-analysis.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H "Cookie: datalens_session=$session_token" -F 'archive=@images.zip;type=application/zip' http://127.0.0.1:8080/api/images/analyze)"
+          test "$image_status" = "200"
+          python - <<'PY'
+          import json
+          result = json.load(open("image-analysis.json", encoding="utf-8"))
+          assert result["status"] == "analyzed"
+          assert result["image_count"] == 1
+          assert result["valid_image_count"] == 1
+          PY
 
           curl --silent --show-error --dump-header logout.headers --output logout.body --cookie user1.cookies --cookie-jar user1.cookies -X POST -H 'Origin: https://datalens.example.com' http://127.0.0.1:8080/api/auth/logout
           good_origin_status="$(awk 'BEGIN{IGNORECASE=1} /^HTTP\//{code=$2} END{print code}' logout.headers)"

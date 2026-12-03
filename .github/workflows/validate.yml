@@ -233,18 +233,25 @@ jobs:
             docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 100 api frontend
             exit 1
           fi
-          user1_project="$(python -c 'import json; print(json.load(open("user1.json"))["user"]["projectId"])')"
-          test -n "$user1_project"
+          cat user1.json
+          user1_project="$(python -c 'import json; print(json.load(open("user1.json"))["user"]["projectId"] or "")')"
+          echo "Created workspace ID: $user1_project"
+          test -n "$user1_project" || { echo "Registration did not return a workspace ID"; exit 1; }
 
-          bad_login_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"WrongPassword#123"}' http://127.0.0.1:8080/api/auth/login)"
-          test "$bad_login_status" = "401"
+          bad_login_status="$(curl --silent --output bad-login.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"WrongPassword#123"}' http://127.0.0.1:8080/api/auth/login)"
+          echo "Invalid-password login HTTP status: $bad_login_status"
+          test "$bad_login_status" = "401" || { cat bad-login.json; exit 1; }
           login_status="$(curl --silent --show-error --dump-header login1.headers --cookie-jar user1.cookies --output login1.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:8080/api/auth/login)"
-          test "$login_status" = "200"
+          echo "Valid login HTTP status: $login_status"
+          test "$login_status" = "200" || { cat login1.json; exit 1; }
+          cat login1.headers
           grep -Eiq '^set-cookie: datalens_session=.*HttpOnly.*SameSite=Lax.*Secure' login1.headers
           session_token="$(awk '/^[Ss]et-[Cc]ookie: datalens_session=/ {sub(/^[^:]*: datalens_session=/, ""); sub(/;.*/, ""); print; exit}' login1.headers)"
           test -n "$session_token" || { echo "Login succeeded but the datalens_session cookie was not found. Response headers:"; cat login1.headers; exit 1; }
-          owner_access_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user1_project)"
-          test "$owner_access_status" = "200"
+          echo "Extracted session cookie length: ${#session_token}"
+          owner_access_status="$(curl --silent --show-error --output owner-access.json --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user1_project)"
+          echo "Owner project access HTTP status: $owner_access_status"
+          test "$owner_access_status" = "200" || { cat owner-access.json; exit 1; }
 
           user2_register_status="$(curl --silent --show-error --output user2.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"name":"Smoke User Two","email":"smoke-two@example.invalid","password":"StrongPass#456"}' http://127.0.0.1:8080/api/auth/register)"
           test "$user2_register_status" = "201"

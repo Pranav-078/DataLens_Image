@@ -64,7 +64,7 @@ jobs:
       - name: Run backend lint checks
         run: npm run lint
       - name: Commit verified npm lockfile fixes
-        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.event_name == 'push'
         env:
           BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
         run: |

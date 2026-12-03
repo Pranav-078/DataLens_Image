@@ -224,9 +224,15 @@ jobs:
             sleep 5
           done
           test "$ready" = "1"
+          echo "API settings after enabling CI registration: $(docker compose --env-file .env.production.example -f docker-compose.production.yml exec -T api node -e 'console.log(JSON.stringify({publicOrigin:process.env.PUBLIC_ORIGIN,registration:process.env.AUTH_ALLOW_REGISTRATION}))')"
 
           user1_register_status="$(curl --silent --show-error --output user1.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"name":"Smoke User One","email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:8080/api/auth/register)"
-          test "$user1_register_status" = "201"
+          echo "First CI user registration HTTP status: $user1_register_status"
+          if [ "$user1_register_status" != "201" ]; then
+            cat user1.json
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 100 api frontend
+            exit 1
+          fi
           user1_project="$(python -c 'import json; print(json.load(open("user1.json"))["user"]["projectId"])')"
           test -n "$user1_project"
 

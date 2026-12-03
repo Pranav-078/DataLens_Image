@@ -283,14 +283,21 @@ jobs:
               for index in range(40):
                   writer.writerow([f"O{index:03d}", f"C{index % 25:03d}", "delivered"])
           PY
+          echo "Generated CSV fixture sizes: $(wc -c customers.csv orders.csv)"
           upload_status="$(curl --silent --show-error --output upload.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H "Cookie: datalens_session=$session_token" -F "projectId=$user1_project" -F "profileMode=fast" -F 'files=@customers.csv;type=text/csv' -F 'files=@orders.csv;type=text/csv' http://127.0.0.1:8080/api/uploads/validate)"
-          test "$upload_status" = "200"
+          echo "CSV upload/profile HTTP status: $upload_status"
+          cat upload.json
+          if [ "$upload_status" != "200" ]; then
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 150 api profiler
+            exit 1
+          fi
           upload_file_count="$(python -c 'import json; print(json.load(open("upload.json"))["fileCount"])')"
           upload_relationship_count="$(python -c 'import json; print(json.load(open("upload.json"))["profiling"]["relationshipCount"])')"
           uploaded_version_id="$(python -c 'import json; print(json.load(open("upload.json"))["versionId"])')"
-          test "$upload_file_count" = "2"
-          test "$upload_relationship_count" -gt 0
-          test -n "$uploaded_version_id"
+          echo "CSV upload result: files=$upload_file_count relationships=$upload_relationship_count version=$uploaded_version_id"
+          test "$upload_file_count" = "2" || { echo "Expected 2 uploaded CSVs, got $upload_file_count"; exit 1; }
+          test "$upload_relationship_count" -gt 0 || { echo "CSV profiling detected no relationships for the linked customer/order fixtures"; exit 1; }
+          test -n "$uploaded_version_id" || { echo "CSV upload did not return a version ID"; exit 1; }
 
           # Verify the production Nginx -> Node API -> Python image analyzer path.
           python - <<'PY'

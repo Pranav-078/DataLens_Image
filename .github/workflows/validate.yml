@@ -152,6 +152,43 @@ jobs:
             git push origin "HEAD:${{ github.ref_name }}"
           fi
 
+  local-development:
+    name: Local Docker Compose startup and migration smoke test
+    needs: [backend, frontend, python-profiler]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+      - name: Validate local Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Build and start the local application stack
+        run: docker compose --env-file .env.example up --build -d
+      - name: Verify migrations, API readiness and image dependencies
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 36); do
+            if curl --fail --silent http://127.0.0.1:8003/health/ready > readiness.json; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose --env-file .env.example ps -a
+            docker compose --env-file .env.example logs --no-color --tail 200
+            exit 1
+          fi
+          cat readiness.json
+          grep -q '"status":"ready"' readiness.json
+          grep -q '"database":"ok"' readiness.json
+          grep -q '"pgvector":"ok"' readiness.json
+          docker compose --env-file .env.example exec -T profiler python -c "import PIL, imagehash, multipart; print('Image-analysis dependencies: OK')"
+          docker compose --env-file .env.example logs --no-color migrate
+      - name: Stop local test stack and remove ephemeral CI volumes
+        if: always()
+        run: docker compose --env-file .env.example down --volumes --remove-orphans
+
   production-images:
     name: Production Compose validation and image builds
     needs: [backend, frontend, python-profiler, python-lockfile-refresh]

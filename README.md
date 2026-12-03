@@ -77,11 +77,12 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. Vite proxies frontend API requests from `/api` to the Node API at `http://localhost:8000`.
+Open http://localhost:5173. Vite proxies frontend API requests from `/api` to the Node API at `http://localhost:8000`. For a manually started API on another port, set `VITE_API_PROXY_TARGET` before starting Vite (for example in PowerShell: `$env:VITE_API_PROXY_TARGET="http://localhost:8003"`).
 
 ## Main application capabilities
 
 - Multi-file CSV upload, validation and profiling.
+- Optional image ZIP analysis for corrupt images, low resolution, blur heuristics, exact duplicates and visually similar images. Image-analysis reports are currently separate from CSV dataset version history.
 - Column statistics, data quality issues and quality scoring.
 - Dataset version history and structural schema-drift comparison.
 - Cross-table relationship inference with confidence, overlap and orphan evidence.
@@ -94,6 +95,7 @@ Open http://localhost:5173. Vite proxies frontend API requests from `/api` to th
 
 - API readiness: `GET /health/ready`
 - CSV upload and profiling: `POST /uploads/validate` (multipart field `files`, with the signed-in user's workspace `projectId`)
+- Image archive analysis: `POST /images/analyze` (multipart field `archive`, one ZIP file; Node API forwards it to the private Python image analyzer)
 - Project metadata: `GET /projects/:projectId` and `GET /projects/:projectId/versions`
 - Version data: tables, issues, relationships and quality score endpoints under `/projects/:projectId/versions/:versionId`
 - Knowledge document indexing: `POST /projects/:projectId/knowledge`

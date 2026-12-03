@@ -254,11 +254,19 @@ jobs:
           test "$owner_access_status" = "200" || { cat owner-access.json; exit 1; }
 
           user2_register_status="$(curl --silent --show-error --output user2.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"name":"Smoke User Two","email":"smoke-two@example.invalid","password":"StrongPass#456"}' http://127.0.0.1:8080/api/auth/register)"
-          test "$user2_register_status" = "201"
-          user2_project="$(python -c 'import json; print(json.load(open("user2.json"))["user"]["projectId"])')"
-          test -n "$user2_project"
-          cross_account_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user2_project)"
-          test "$cross_account_status" = "404"
+          echo "Second CI user registration HTTP status: $user2_register_status"
+          if [ "$user2_register_status" != "201" ]; then
+            cat user2.json
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 100 api frontend
+            exit 1
+          fi
+          cat user2.json
+          user2_project="$(python -c 'import json; print(json.load(open("user2.json"))["user"]["projectId"] or "")')"
+          echo "Second workspace ID: $user2_project"
+          test -n "$user2_project" || { echo "Second registration did not return a workspace ID"; exit 1; }
+          cross_account_status="$(curl --silent --show-error --output cross-account.json --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user2_project)"
+          echo "Cross-account project access HTTP status: $cross_account_status"
+          test "$cross_account_status" = "404" || { cat cross-account.json; exit 1; }
 
           # Exercise a real Node -> Python -> PostgreSQL upload before taking
           # the paired database and uploaded-file backup.

@@ -303,7 +303,7 @@ jobs:
           python - <<'PY'
           import base64
           import zipfile
-          image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWioAAAAASUVORK5CYII=")
+          image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
           with zipfile.ZipFile("images.zip", "w", zipfile.ZIP_DEFLATED) as archive:
               archive.writestr("products/sample.png", image)
           PY

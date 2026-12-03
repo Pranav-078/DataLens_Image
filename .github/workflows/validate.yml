@@ -348,17 +348,20 @@ jobs:
 
           recovery_counts="$(HTTP_PORT=18080 "${recovery_compose[@]}" exec -T db psql -U datalens_migrator -d datalens -Atqc "SELECT (SELECT count(*) FROM users) || ':' || (SELECT count(*) FROM projects) || ':' || (SELECT count(*) FROM dataset_versions) || ':' || (SELECT count(*) FROM dataset_tables) || ':' || (SELECT count(*) FROM inferred_relationships)")"
           IFS=: read -r recovery_users recovery_projects recovery_versions recovery_tables recovery_relationships <<< "$recovery_counts"
-          test "$recovery_users" = "2"
-          test "$recovery_projects" = "2"
-          test "$recovery_versions" = "1"
-          test "$recovery_tables" = "2"
-          test "$recovery_relationships" -gt 0
+          echo "Recovery database counts: users=$recovery_users projects=$recovery_projects versions=$recovery_versions tables=$recovery_tables relationships=$recovery_relationships"
+          test "$recovery_users" = "2" || { echo "Expected 2 restored users, found $recovery_users"; exit 1; }
+          test "$recovery_projects" = "2" || { echo "Expected 2 restored projects, found $recovery_projects"; exit 1; }
+          test "$recovery_versions" = "1" || { echo "Expected 1 restored dataset version, found $recovery_versions"; exit 1; }
+          test "$recovery_tables" = "2" || { echo "Expected 2 restored dataset tables, found $recovery_tables"; exit 1; }
+          test "$recovery_relationships" -gt 0 || { echo "Expected restored inferred relationships, found $recovery_relationships"; exit 1; }
 
           recovery_storage_files="$(docker run --rm --mount type=volume,src=datalens-recovery-ci_storage_data,dst=/target alpine:3.21 sh -ec 'find /target -type f | wc -l' | tr -d '[:space:]')"
-          test "$recovery_storage_files" -ge 2
+          echo "Recovery storage file count: $recovery_storage_files"
+          test "$recovery_storage_files" -ge 2 || { echo "Expected at least 2 restored uploaded files, found $recovery_storage_files"; exit 1; }
 
           recovery_login_status="$(curl --silent --show-error --output recovery-login.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:18080/api/auth/login)"
-          test "$recovery_login_status" = "200"
+          echo "Recovery login HTTP status: $recovery_login_status"
+          test "$recovery_login_status" = "200" || { echo "Expected recovery login HTTP 200, received $recovery_login_status"; cat recovery-login.json; exit 1; }
 
           docker compose --env-file .env.production.example -f docker-compose.production.yml ps -a
           HTTP_PORT=18080 "${recovery_compose[@]}" ps -a

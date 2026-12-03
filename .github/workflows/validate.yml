@@ -308,10 +308,16 @@ jobs:
               archive.writestr("products/sample.png", image)
           PY
           image_status="$(curl --silent --show-error --output image-analysis.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H "Cookie: datalens_session=$session_token" -F 'archive=@images.zip;type=application/zip' http://127.0.0.1:8080/api/images/analyze)"
-          test "$image_status" = "200"
+          echo "Image ZIP analysis HTTP status: $image_status"
+          cat image-analysis.json
+          if [ "$image_status" != "200" ]; then
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 150 api profiler
+            exit 1
+          fi
           python - <<'PY'
           import json
           result = json.load(open("image-analysis.json", encoding="utf-8"))
+          print("Image analysis result:", json.dumps({key: result.get(key) for key in ("status", "image_count", "valid_image_count", "issue_count")}))
           assert result["status"] == "analyzed"
           assert result["image_count"] == 1
           assert result["valid_image_count"] == 1

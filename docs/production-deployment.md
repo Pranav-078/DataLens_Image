@@ -84,7 +84,7 @@ Expected readiness response is HTTP 200 with both `database` and `pgvector` chec
 - login, logout and registration work only from the configured public origin;
 - cross-origin POST requests are rejected with 403;
 - a signed-in account cannot read another account's project;
-- upload, Fast Preview, Full Analysis, quality issues, data catalog, schema drift, relationship rebuild/graph, and AI workspace (when configured) work;
+- CSV upload, Fast Preview, Full Analysis, image ZIP analysis, quality issues, data catalog, schema drift, relationship rebuild/graph, and AI workspace (when configured) work;
 - the new release can read previously uploaded files and the existing database after a restart.
 
 ## 5. Operations and backups
@@ -158,7 +158,7 @@ Use `docker compose ... pull` / rebuilds only as part of a reviewed release. Kee
 
 - Email verification, password reset, MFA, organization roles, invitations, audit log screens and account deletion workflows are not implemented.
 - The IP authentication throttler and upload-concurrency gate are process-local. This Compose deployment is deliberately one API replica; use shared stores/coordination before scaling horizontally.
-- Uploads are limited to 50 MB per file, 10 files, and 100 MB per multipart batch by default. Only one large CSV upload is processed at a time per API process to limit memory pressure. Increase these limits only after load testing the host RAM and profiler memory.
+- CSV files and image ZIP archives are limited to 50 MB per file, CSV batches to 10 files and 100 MB per multipart batch by default. The image analyzer limits archives to 500 entries, 300 MB total uncompressed content and 25 MB per image. Image analysis is currently an on-demand report and is not persisted in CSV dataset version history. Only one large CSV upload is processed at a time per API process to limit memory pressure. Increase these limits only after load testing the host RAM and profiler memory.
 - Registration has no email ownership verification. Keep it disabled except during controlled onboarding.
 - AI answers and RAG retrieval are evidence aids, not guarantees. Review Gemini data-use terms, processing region, retention and contractual requirements before uploading confidential or regulated documents.
 - Large CSV uploads are buffered in API memory and then loaded in profiler memory. Set limits for the host's available RAM and load-test with representative maximum-size files before opening access to external users.

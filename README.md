@@ -35,7 +35,7 @@ DataLens/
 On Windows PowerShell, from the repository root:
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 ```
 
@@ -48,6 +48,8 @@ The defaults are aligned:
 - Compose database URL: `postgresql://datasage:datasage_local_dev_only@db:5432/datasage?schema=public`
 
 **Keep `POSTGRES_PASSWORD` and the password inside `DATABASE_URL` identical.** The API and migration service run inside Compose and must use `db:5432`; they must not use `localhost`.
+
+If you already have a root `.env` from an earlier checkout, edit it rather than replacing it. Set `POSTGRES_PASSWORD=datasage_local_dev_only` and update `DATABASE_URL` to the matching value shown above.
 
 The host ports are configurable and default to:
 - PostgreSQL: `localhost:5433` → container `5432`

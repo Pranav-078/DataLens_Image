@@ -34,7 +34,7 @@ function Shell({ children, onLogout, apiStatus, theme, onToggleTheme }) {
       <div className="nav-label nav-gap">INTELLIGENCE</div>
       <NavLink to="/ai" className={({ isActive }) => "nav-link" + (isActive ? " active" : "")}><Sparkles size={17}/>AI workspace</NavLink>
       <div className="sidebar-bottom">
-        <div className="help-card"><BookOpen size={16}/><strong>New to DataLens?</strong><p>Explore how data quality monitoring works.</p><a href="https://github.com/Pranav-078/DataLens" target="_blank" rel="noreferrer">View documentation <ArrowUpRight size={13}/></a></div>
+        <div className="help-card"><BookOpen size={16}/><strong>New to DataLens?</strong><p>Explore how data quality monitoring works.</p><a href="https://github.com/Pranav-078/DataLens_Image" target="_blank" rel="noreferrer">View documentation <ArrowUpRight size={13}/></a></div>
         <button className="profile-row" onClick={onLogout}><b>DL</b><span><strong>Workspace user</strong><small>Workspace session</small></span><LogOut size={15}/></button>
       </div>
     </aside>
@@ -177,7 +177,56 @@ export default function App() {
     navigate("/");
   };
 
-  const continuePreview = () => {
+  const continuePreview = async () => {
+    // Preview mode has no account session to supply a canonical workspace ID.
+    // Validate a saved ID so stale browser state cannot break the next upload.
+    const savedProjectId = localStorage.getItem("datalens-project-id");
+    if (savedProjectId) {
+      try {
+        const projectResponse = await getProjectSummary(savedProjectId);
+        const name = projectResponse.data.name || "DataLens project";
+        setProjectId(savedProjectId);
+        setProjectName(name);
+        localStorage.setItem("datalens-project-name", name);
+
+        try {
+          const versionsResponse = await getProjectVersions(savedProjectId);
+          const versions = Array.isArray(versionsResponse.data.versions)
+            ? versionsResponse.data.versions
+            : [];
+          const savedVersionId = localStorage.getItem("datalens-version-id");
+          const selectedVersion = versions.find(version => version.id === savedVersionId)
+            || versions.find(version => version.status === "ready")
+            || versions[0];
+          const nextVersionId = selectedVersion?.id || "";
+          setVersionId(nextVersionId);
+          if (nextVersionId) {
+            localStorage.setItem("datalens-version-id", nextVersionId);
+          } else {
+            localStorage.removeItem("datalens-version-id");
+          }
+        } catch {
+          setVersionId("");
+          localStorage.removeItem("datalens-version-id");
+        }
+      } catch (error) {
+        // A deleted/reset preview database can leave an obsolete project ID.
+        if (error?.response?.status === 404) {
+          localStorage.removeItem("datalens-project-id");
+          localStorage.removeItem("datalens-version-id");
+          localStorage.removeItem("datalens-project-name");
+          setProjectId("");
+          setVersionId("");
+          setProjectName("Your workspace");
+        }
+      }
+    } else {
+      localStorage.removeItem("datalens-version-id");
+      localStorage.removeItem("datalens-project-name");
+      setProjectId("");
+      setVersionId("");
+      setProjectName("Your workspace");
+    }
     setAuth(true);
     navigate("/");
   };

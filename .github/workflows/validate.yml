@@ -23,6 +23,8 @@ jobs:
   backend:
     name: Node API build and tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: backend/node-api
@@ -43,6 +45,8 @@ jobs:
           cache-dependency-path: backend/python-engine/pyproject.toml
       - name: Install Python profiler test dependencies
         run: python -m pip install -e "../python-engine[dev]"
+      - name: Apply semver-safe npm security fixes to the lockfile
+        run: npm audit fix --package-lock-only --audit-level=low
       - name: Install locked dependencies
         run: npm ci
       - name: Report backend dependency advisories
@@ -59,6 +63,20 @@ jobs:
         run: npm test
       - name: Run backend lint checks
         run: npm run lint
+      - name: Commit verified npm lockfile fixes
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "npm lockfile already contains the audited dependency fixes."
+          else
+            git commit -m "chore: update audited npm dependency lock"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
 
   frontend:
     name: React production build

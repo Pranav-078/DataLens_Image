@@ -4,7 +4,7 @@ import { analyzeImageArchive } from "../../services/imageAnalysis";
 import { getApiError } from "../../services/api";
 
 /** Optional image-quality panel; render alongside the existing CSV upload panel. */
-export function ImageQualityPanel({ projectId, onAnalyzed }) {
+export function ImageQualityPanel({ onAnalyzed }) {
   const [archive, setArchive] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +18,7 @@ export function ImageQualityPanel({ projectId, onAnalyzed }) {
     if (!archive) return;
     setBusy(true); setError(""); setResult(null);
     try {
-      const response = await analyzeImageArchive(archive, projectId);
+      const response = await analyzeImageArchive(archive);
       setResult(response.data);
       onAnalyzed?.(response.data);
     } catch (e) { setError(getApiError(e)); }
@@ -34,9 +34,17 @@ export function ImageQualityPanel({ projectId, onAnalyzed }) {
     <label className="image-archive-drop">
       <FileArchive size={22} />
       <strong>{archive ? archive.name : "Choose an image ZIP archive"}</strong>
-      <span>JPG, PNG, WEBP, TIFF and BMP inside ZIP · 100 MB archive limit</span>
+      <span>JPG, PNG, WEBP, TIFF and BMP inside ZIP · 50 MB archive limit</span>
       <input type="file" accept=".zip,application/zip" hidden onChange={e => {
-        const file = e.target.files?.[0] || null; setArchive(file); setResult(null); setError("");
+        const file = e.target.files?.[0] || null;
+        setResult(null); setError("");
+        if (file && !file.name.toLowerCase().endsWith(".zip")) {
+          setArchive(null); setError("Choose a .zip archive."); return;
+        }
+        if (file && file.size > 50 * 1024 * 1024) {
+          setArchive(null); setError("Image ZIP archives must be 50 MB or smaller."); return;
+        }
+        setArchive(file);
       }} />
     </label>
     <button className="primary-button" disabled={!archive || busy} onClick={run}>

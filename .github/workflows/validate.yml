@@ -7,6 +7,8 @@ on:
       - fix/compact-profiler-results
       - fix/relationship-intelligence
       - release/production-readiness
+      - main
+      - chore/deployment-readiness
   pull_request:
     branches:
       - main
@@ -194,8 +196,10 @@ jobs:
           fi
           cat readiness.json
           curl --fail --silent http://127.0.0.1:8080/healthz
-          bad_origin_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Origin: https://attacker.example' http://127.0.0.1:8080/api/auth/logout)"
-          test "$bad_origin_status" = "403"
+          bad_origin_status="$(curl --silent --show-error --output bad-origin.json --write-out '%{http_code}' -X POST -H 'Origin: https://attacker.example' http://127.0.0.1:8080/api/auth/logout)"
+          echo "Untrusted-origin logout HTTP status: $bad_origin_status"
+          cat bad-origin.json
+          test "$bad_origin_status" = "403" || { echo "Expected 403 for untrusted Origin; got $bad_origin_status"; exit 1; }
 
           curl --silent --show-error --dump-header logout.headers --output logout.body -X POST -H 'Origin: https://datalens.example.com' http://127.0.0.1:8080/api/auth/logout
           good_origin_status="$(awk 'BEGIN{IGNORECASE=1} /^HTTP\//{code=$2} END{print code}' logout.headers)"
@@ -220,28 +224,49 @@ jobs:
             sleep 5
           done
           test "$ready" = "1"
+          echo "API settings after enabling CI registration: $(docker compose --env-file .env.production.example -f docker-compose.production.yml exec -T api node -e 'console.log(JSON.stringify({publicOrigin:process.env.PUBLIC_ORIGIN,registration:process.env.AUTH_ALLOW_REGISTRATION}))')"
 
           user1_register_status="$(curl --silent --show-error --output user1.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"name":"Smoke User One","email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:8080/api/auth/register)"
-          test "$user1_register_status" = "201"
-          user1_project="$(python -c 'import json; print(json.load(open("user1.json"))["user"]["projectId"])')"
-          test -n "$user1_project"
+          echo "First CI user registration HTTP status: $user1_register_status"
+          if [ "$user1_register_status" != "201" ]; then
+            cat user1.json
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 100 api frontend
+            exit 1
+          fi
+          cat user1.json
+          user1_project="$(python -c 'import json; print(json.load(open("user1.json"))["user"]["projectId"] or "")')"
+          echo "Created workspace ID: $user1_project"
+          test -n "$user1_project" || { echo "Registration did not return a workspace ID"; exit 1; }
 
-          bad_login_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"WrongPassword#123"}' http://127.0.0.1:8080/api/auth/login)"
-          test "$bad_login_status" = "401"
+          bad_login_status="$(curl --silent --output bad-login.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"WrongPassword#123"}' http://127.0.0.1:8080/api/auth/login)"
+          echo "Invalid-password login HTTP status: $bad_login_status"
+          test "$bad_login_status" = "401" || { cat bad-login.json; exit 1; }
           login_status="$(curl --silent --show-error --dump-header login1.headers --cookie-jar user1.cookies --output login1.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:8080/api/auth/login)"
-          test "$login_status" = "200"
+          echo "Valid login HTTP status: $login_status"
+          test "$login_status" = "200" || { cat login1.json; exit 1; }
+          cat login1.headers
           grep -Eiq '^set-cookie: datalens_session=.*HttpOnly.*SameSite=Lax.*Secure' login1.headers
-          session_token="$(awk 'BEGIN{IGNORECASE=1} /^set-cookie: datalens_session=/ {sub(/^[^:]*: datalens_session=/, ""); sub(/;.*/, ""); print; exit}' login1.headers)"
-          test -n "$session_token"
-          owner_access_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user1_project)"
-          test "$owner_access_status" = "200"
+          session_token="$(awk '/^[Ss]et-[Cc]ookie: datalens_session=/ {sub(/^[^:]*: datalens_session=/, ""); sub(/;.*/, ""); print; exit}' login1.headers)"
+          test -n "$session_token" || { echo "Login succeeded but the datalens_session cookie was not found. Response headers:"; cat login1.headers; exit 1; }
+          echo "Extracted session cookie length: ${#session_token}"
+          owner_access_status="$(curl --silent --show-error --output owner-access.json --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user1_project)"
+          echo "Owner project access HTTP status: $owner_access_status"
+          test "$owner_access_status" = "200" || { cat owner-access.json; exit 1; }
 
           user2_register_status="$(curl --silent --show-error --output user2.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"name":"Smoke User Two","email":"smoke-two@example.invalid","password":"StrongPass#456"}' http://127.0.0.1:8080/api/auth/register)"
-          test "$user2_register_status" = "201"
-          user2_project="$(python -c 'import json; print(json.load(open("user2.json"))["user"]["projectId"])')"
-          test -n "$user2_project"
-          cross_account_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user2_project)"
-          test "$cross_account_status" = "404"
+          echo "Second CI user registration HTTP status: $user2_register_status"
+          if [ "$user2_register_status" != "201" ]; then
+            cat user2.json
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 100 api frontend
+            exit 1
+          fi
+          cat user2.json
+          user2_project="$(python -c 'import json; print(json.load(open("user2.json"))["user"]["projectId"] or "")')"
+          echo "Second workspace ID: $user2_project"
+          test -n "$user2_project" || { echo "Second registration did not return a workspace ID"; exit 1; }
+          cross_account_status="$(curl --silent --show-error --output cross-account.json --write-out '%{http_code}' -H "Cookie: datalens_session=$session_token" http://127.0.0.1:8080/api/projects/$user2_project)"
+          echo "Cross-account project access HTTP status: $cross_account_status"
+          test "$cross_account_status" = "404" || { cat cross-account.json; exit 1; }
 
           # Exercise a real Node -> Python -> PostgreSQL upload before taking
           # the paired database and uploaded-file backup.
@@ -258,14 +283,45 @@ jobs:
               for index in range(40):
                   writer.writerow([f"O{index:03d}", f"C{index % 25:03d}", "delivered"])
           PY
+          echo "Generated CSV fixture sizes: $(wc -c customers.csv orders.csv)"
           upload_status="$(curl --silent --show-error --output upload.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H "Cookie: datalens_session=$session_token" -F "projectId=$user1_project" -F "profileMode=fast" -F 'files=@customers.csv;type=text/csv' -F 'files=@orders.csv;type=text/csv' http://127.0.0.1:8080/api/uploads/validate)"
-          test "$upload_status" = "200"
+          echo "CSV upload/profile HTTP status: $upload_status"
+          cat upload.json
+          if [ "$upload_status" != "200" ]; then
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 150 api profiler
+            exit 1
+          fi
           upload_file_count="$(python -c 'import json; print(json.load(open("upload.json"))["fileCount"])')"
           upload_relationship_count="$(python -c 'import json; print(json.load(open("upload.json"))["profiling"]["relationshipCount"])')"
           uploaded_version_id="$(python -c 'import json; print(json.load(open("upload.json"))["versionId"])')"
-          test "$upload_file_count" = "2"
-          test "$upload_relationship_count" -gt 0
-          test -n "$uploaded_version_id"
+          echo "CSV upload result: files=$upload_file_count relationships=$upload_relationship_count version=$uploaded_version_id"
+          test "$upload_file_count" = "2" || { echo "Expected 2 uploaded CSVs, got $upload_file_count"; exit 1; }
+          test "$upload_relationship_count" -gt 0 || { echo "CSV profiling detected no relationships for the linked customer/order fixtures"; exit 1; }
+          test -n "$uploaded_version_id" || { echo "CSV upload did not return a version ID"; exit 1; }
+
+          # Verify the production Nginx -> Node API -> Python image analyzer path.
+          python - <<'PY'
+          import base64
+          import zipfile
+          image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+          with zipfile.ZipFile("images.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.writestr("products/sample.png", image)
+          PY
+          image_status="$(curl --silent --show-error --output image-analysis.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H "Cookie: datalens_session=$session_token" -F 'archive=@images.zip;type=application/zip' http://127.0.0.1:8080/api/images/analyze)"
+          echo "Image ZIP analysis HTTP status: $image_status"
+          cat image-analysis.json
+          if [ "$image_status" != "200" ]; then
+            docker compose --env-file .env.production.example -f docker-compose.production.yml logs --no-color --tail 150 api profiler
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          result = json.load(open("image-analysis.json", encoding="utf-8"))
+          print("Image analysis result:", json.dumps({key: result.get(key) for key in ("status", "image_count", "valid_image_count", "issue_count")}))
+          assert result["status"] == "analyzed"
+          assert result["image_count"] == 1
+          assert result["valid_image_count"] == 1
+          PY
 
           curl --silent --show-error --dump-header logout.headers --output logout.body --cookie user1.cookies --cookie-jar user1.cookies -X POST -H 'Origin: https://datalens.example.com' http://127.0.0.1:8080/api/auth/logout
           good_origin_status="$(awk 'BEGIN{IGNORECASE=1} /^HTTP\//{code=$2} END{print code}' logout.headers)"
@@ -328,17 +384,20 @@ jobs:
 
           recovery_counts="$(HTTP_PORT=18080 "${recovery_compose[@]}" exec -T db psql -U datalens_migrator -d datalens -Atqc "SELECT (SELECT count(*) FROM users) || ':' || (SELECT count(*) FROM projects) || ':' || (SELECT count(*) FROM dataset_versions) || ':' || (SELECT count(*) FROM dataset_tables) || ':' || (SELECT count(*) FROM inferred_relationships)")"
           IFS=: read -r recovery_users recovery_projects recovery_versions recovery_tables recovery_relationships <<< "$recovery_counts"
-          test "$recovery_users" = "2"
-          test "$recovery_projects" = "2"
-          test "$recovery_versions" = "1"
-          test "$recovery_tables" = "2"
-          test "$recovery_relationships" -gt 0
+          echo "Recovery database counts: users=$recovery_users projects=$recovery_projects versions=$recovery_versions tables=$recovery_tables relationships=$recovery_relationships"
+          test "$recovery_users" = "2" || { echo "Expected 2 restored users, found $recovery_users"; exit 1; }
+          test "$recovery_projects" = "2" || { echo "Expected 2 restored projects, found $recovery_projects"; exit 1; }
+          test "$recovery_versions" = "1" || { echo "Expected 1 restored dataset version, found $recovery_versions"; exit 1; }
+          test "$recovery_tables" = "2" || { echo "Expected 2 restored dataset tables, found $recovery_tables"; exit 1; }
+          test "$recovery_relationships" -gt 0 || { echo "Expected restored inferred relationships, found $recovery_relationships"; exit 1; }
 
           recovery_storage_files="$(docker run --rm --mount type=volume,src=datalens-recovery-ci_storage_data,dst=/target alpine:3.21 sh -ec 'find /target -type f | wc -l' | tr -d '[:space:]')"
-          test "$recovery_storage_files" -ge 2
+          echo "Recovery storage file count: $recovery_storage_files"
+          test "$recovery_storage_files" -ge 2 || { echo "Expected at least 2 restored uploaded files, found $recovery_storage_files"; exit 1; }
 
           recovery_login_status="$(curl --silent --show-error --output recovery-login.json --write-out '%{http_code}' -X POST -H 'Origin: https://datalens.example.com' -H 'Content-Type: application/json' --data '{"email":"smoke-one@example.invalid","password":"StrongPass#123"}' http://127.0.0.1:18080/api/auth/login)"
-          test "$recovery_login_status" = "200"
+          echo "Recovery login HTTP status: $recovery_login_status"
+          test "$recovery_login_status" = "200" || { echo "Expected recovery login HTTP 200, received $recovery_login_status"; cat recovery-login.json; exit 1; }
 
           docker compose --env-file .env.production.example -f docker-compose.production.yml ps -a
           HTTP_PORT=18080 "${recovery_compose[@]}" ps -a
